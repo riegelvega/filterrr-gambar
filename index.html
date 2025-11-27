@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<title>Website Filtering Gambar</title>
+<style>
+    body { font-family: Arial, sans-serif; background:#111; color:#eee; text-align:center; }
+    header { margin-top:20px; }
+    #clock { font-weight:bold; font-size:18px; }
+    #uploadSection, #filterSection, #resultSection, #reviewSection { margin:20px auto; width:80%; }
+    button, select, input[type="text"], textarea {
+        padding:8px 12px; margin:5px; border-radius:4px; border:1px solid #555;
+    }
+    button { background:#3498db; color:white; cursor:pointer; }
+    button:disabled { background:#555; cursor:not-allowed; }
+    #fileInput { display:none; }
+    #previewWrapper { display:flex; justify-content:center; gap:20px; flex-wrap:wrap; margin-top:15px; }
+    canvas, img { max-width:400px; border:1px solid #444; background:#222; }
+</style>
+</head>
+<body>
+
+<header>
+    <h1>Filtering Gambar</h1>
+    <div id="clock"></div> <!-- JS 04 - CLOCK -->
+</header>
+
+<section id="uploadSection">
+    <h2>1. Upload Gambar</h2>
+    <!-- JS 03 – CLICK TO OPEN -->
+    <button id="openBtn">Klik untuk Memilih Gambar</button>
+    <input type="file" id="fileInput" accept="image/*">
+    <div id="previewWrapper">
+        <img id="originalImg" alt="Gambar Asli">
+        <canvas id="canvasResult"></canvas>
+    </div>
+</section>
+
+<section id="filterSection">
+    <h2>2. Pilih Filter</h2>
+    <!-- JS 15 – DROP DOWN -->
+    <select id="filterSelect" disabled>
+        <option value="">-- Pilih Filter --</option>
+        <option value="greyscale">Greyscale</option>
+        <option value="smooth">Smooth</option>
+        <option value="sharpen">Sharpen</option>
+    </select>
+    <button id="applyBtn" disabled>Terapkan Filter</button>
+</section>
+
+<section id="resultSection">
+    <h2>3. Simpan atau Print</h2>
+    <a id="downloadLink" href="#" download="hasil_gambar.png" style="display:none;">
+        <button id="downloadBtn">Download Gambar</button>
+    </a>
+    <!-- JS 07 – PRINT PAGES -->
+    <button id="printBtn" disabled>Print Halaman</button>
+    <div id="status"></div>
+</section>
+
+<section id="reviewSection">
+    <h2>4. Review Hasil Filtering</h2>
+    <textarea id="reviewText" rows="3" cols="50" placeholder="Tulis review singkat di sini..." disabled></textarea><br>
+    <!-- JS 14 – CONFIRM INPUT -->
+    <button id="sendReviewBtn" disabled>Kirim Review</button>
+</section>
+
+<script>
+// JS 04 – CLOCK
+function updateClock() {
+    const now = new Date();
+    const s = now.toLocaleTimeString();
+    document.getElementById('clock').textContent = "Jam saat ini: " + s;
+}
+setInterval(updateClock, 1000);
+updateClock();
+
+// Elemen utama
+const openBtn = document.getElementById('openBtn');
+const fileInput = document.getElementById('fileInput');
+const originalImg = document.getElementById('originalImg');
+const canvas = document.getElementById('canvasResult');
+const ctx = canvas.getContext('2d');
+const filterSelect = document.getElementById('filterSelect');
+const applyBtn = document.getElementById('applyBtn');
+const downloadLink = document.getElementById('downloadLink');
+const printBtn = document.getElementById('printBtn');
+const statusDiv = document.getElementById('status');
+const reviewText = document.getElementById('reviewText');
+const sendReviewBtn = document.getElementById('sendReviewBtn');
+
+// JS 03 – CLICK TO OPEN
+openBtn.addEventListener('click', () => {
+    fileInput.click();
+});
+
+let imgLoaded = null;
+
+fileInput.addEventListener('change', e => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = ev => {
+        imgLoaded = new Image();
+        imgLoaded.onload = () => {
+            originalImg.src = imgLoaded.src;
+            canvas.width = imgLoaded.width;
+            canvas.height = imgLoaded.height;
+            ctx.drawImage(imgLoaded, 0, 0);
+            filterSelect.disabled = false;
+            applyBtn.disabled = false;
+            statusDiv.textContent = "Gambar berhasil dimuat. Pilih filter.";
+        };
+        imgLoaded.src = ev.target.result;
+    };
+    reader.readAsDataURL(file);
+});
+
+// Fungsi filter berbasis canvas
+function applyGreyscale() {
+    const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const data = imgData.data;
+    for (let i = 0; i < data.length; i += 4) {
+        const r = data[i], g = data[i+1], b = data[i+2];
+        const grey = (r + g + b) / 3;
+        data[i] = data[i+1] = data[i+2] = grey;
+    }
+    ctx.putImageData(imgData, 0, 0);
+}
+
+function applySmooth() {
+    const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const data = imgData.data;
+    const w = canvas.width, h = canvas.height;
+    const copy = new Uint8ClampedArray(data); // salinan
+    const kernel = [1,1,1,1,1,1,1,1,1];
+    const kSum = 9;
+    for (let y = 1; y < h-1; y++) {
+        for (let x = 1; x < w-1; x++) {
+            for (let c = 0; c < 3; c++) {
+                let sum = 0;
+                let idxk = 0;
+                for (let ky = -1; ky <= 1; ky++) {
+                    for (let kx = -1; kx <= 1; kx++) {
+                        const idx = ((y+ky)*w + (x+kx))*4 + c;
+                        sum += copy[idx] * kernel[idxk++];
+                    }
+                }
+                const outIdx = (y*w + x)*4 + c;
+                data[outIdx] = Math.min(255, Math.max(0, sum / kSum));
+            }
+        }
+    }
+    ctx.putImageData(imgData, 0, 0);
+}
+
+function applySharpen() {
+    const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const data = imgData.data;
+    const w = canvas.width, h = canvas.height;
+    const copy = new Uint8ClampedArray(data);
+    const kernel = [0,-1,0,-1,5,-1,0,-1,0];
+    for (let y = 1; y < h-1; y++) {
+        for (let x = 1; x < w-1; x++) {
+            for (let c = 0; c < 3; c++) {
+                let sum = 0;
+                let idxk = 0;
+                for (let ky = -1; ky <= 1; ky++) {
+                    for (let kx = -1; kx <= 1; kx++) {
+                        const idx = ((y+ky)*w + (x+kx))*4 + c;
+                        sum += copy[idx] * kernel[idxk++];
+                    }
+                }
+                const outIdx = (y*w + x)*4 + c;
+                data[outIdx] = Math.min(255, Math.max(0, sum));
+            }
+        }
+    }
+    ctx.putImageData(imgData, 0, 0);
+}
+
+// Terapkan filter dari JS 15 – DROP DOWN
+applyBtn.addEventListener('click', () => {
+    if (!imgLoaded) return;
+    ctx.drawImage(imgLoaded, 0, 0); // reset ke gambar asli
+    const pilihan = filterSelect.value;
+    if (pilihan === "greyscale") applyGreyscale();
+    else if (pilihan === "smooth") applySmooth();
+    else if (pilihan === "sharpen") applySharpen();
+    else return;
+    statusDiv.textContent = "Filter '" + pilihan + "' berhasil diterapkan.";
+    const dataURL = canvas.toDataURL("image/png");
+    downloadLink.href = dataURL;
+    downloadLink.style.display = "inline-block";
+    printBtn.disabled = false;
+    reviewText.disabled = false;
+    sendReviewBtn.disabled = false;
+});
+
+// JS 07 – PRINT PAGES
+printBtn.addEventListener('click', () => {
+    window.print();
+});
+
+// JS 14 – CONFIRM INPUT
+sendReviewBtn.addEventListener('click', () => {
+    const review = reviewText.value.trim();
+    if (!review) {
+        alert("Isi review dulu sebelum mengirim.");
+        return;
+    }
+    const yakin = confirm("Kirim review dan buka video di YouTube?");
+    if (yakin) {
+        window.open("https://youtu.be/q-Y0bnx6Ndw?si=jXXmCdchpg3cTzxW", "_blank");
+    }
+});
+</script>
+
+</body>
+</html>
